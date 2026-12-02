@@ -1,0 +1,37 @@
+name: Test Windows installation
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  install:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare WinGet
+        shell: pwsh
+        run: |
+          if (!(Get-Command winget -ErrorAction SilentlyContinue)) {
+            Install-Module Microsoft.WinGet.Client -Repository PSGallery -Force
+            Repair-WinGetPackageManager -AllUsers
+          }
+          winget --version
+          winget settings --enable LocalManifestFiles
+          if ($LASTEXITCODE) { throw "Failed to enable manifest testing" }
+      - name: Install, launch and remove Creact Code
+        shell: pwsh
+        run: |
+          $manifest = "manifests/c/Creact/Code/0.1.0-beta.1"
+          winget validate --manifest $manifest
+          if ($LASTEXITCODE) { throw "Manifest validation failed" }
+          winget install --manifest $manifest --scope user --source winget --accept-source-agreements --accept-package-agreements --disable-interactivity
+          if ($LASTEXITCODE) { throw "Installation failed" }
+          $env:Path = "$env:LOCALAPPDATA\Microsoft\WinGet\Links;$env:Path"
+          $version = creact --version
+          if ($LASTEXITCODE -or $version -ne "Creact Code 0.1.0-beta.1") { throw "Unexpected launcher version: $version" }
+          $engine = @(Get-ChildItem "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\Creact.Code*\lib\runtime-*\codex.exe")
+          if ($engine.Count -ne 1 -or (Get-FileHash $engine[0]).Hash -ne "C70E02448D90C7C8DA01AB9392C00FB8849D8D7C24F99399B9ECB518C748ADEA") { throw "Engine verification failed" }
+          & $engine[0].FullName --version
+          if ($LASTEXITCODE) { throw "Engine failed to start" }
+          winget uninstall --id Creact.Code --exact --source winget --disable-interactivity
+          if ($LASTEXITCODE -or (Get-Command creact -ErrorAction SilentlyContinue)) { throw "Removal failed" }
