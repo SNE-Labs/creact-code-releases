@@ -43,6 +43,9 @@ jobs:
           if ($LASTEXITCODE -or (Get-Command creact -ErrorAction SilentlyContinue)) { throw "Removal failed" }
   msi:
     if: inputs.package == 'msi'
+    # GitHub only exposes draft release assets to repository writers.
+    permissions:
+      contents: write
     runs-on: windows-2025
     timeout-minutes: 15
     steps:
