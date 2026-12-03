@@ -5,13 +5,17 @@ on:
       package:
         type: choice
         default: msi
-        options: [msi, beta1-portable]
+        options: [msi, beta2-winget, beta1-portable]
 permissions:
   contents: read
 jobs:
   install:
-    if: inputs.package == 'beta1-portable'
+    if: inputs.package != 'msi'
     runs-on: windows-2025
+    timeout-minutes: 10
+    env:
+      PACKAGE: ${{ inputs.package }}
+      VERSION: ${{ inputs.package == 'beta2-winget' && '0.1.0-beta.2' || '0.1.0-beta.1' }}
     steps:
       - uses: actions/checkout@v4
       - name: Prepare WinGet
@@ -24,22 +28,31 @@ jobs:
           winget --version
           winget settings --enable LocalManifestFiles
           if ($LASTEXITCODE) { throw "Failed to enable manifest testing" }
-      - name: Install, launch and remove Creact Code
+      - name: Install Creact Code through WinGet
         shell: pwsh
         run: |
-          $manifest = "manifests/c/Creact/Code/0.1.0-beta.1"
+          $manifest = "manifests/c/Creact/Code/$env:VERSION"
           winget validate --manifest $manifest
           if ($LASTEXITCODE) { throw "Manifest validation failed" }
-          winget install --manifest $manifest --scope user --accept-source-agreements --accept-package-agreements --disable-interactivity
+          winget install --manifest $manifest --scope user --silent --accept-source-agreements --accept-package-agreements --disable-interactivity
           if ($LASTEXITCODE) { throw "Installation failed" }
-          $env:Path = "$env:LOCALAPPDATA\Microsoft\WinGet\Links;$env:Path"
-          $version = creact --version
-          if ($LASTEXITCODE -or $version -ne "Creact Code 0.1.0-beta.1") { throw "Unexpected launcher version: $version" }
-          $engine = @(Get-ChildItem "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\Creact.Code*\lib\runtime-*\codex.exe")
+      - name: Verify the installed launcher and engine
+        shell: pwsh
+        run: |
+          $version = $env:VERSION
+          $env:Path = [Environment]::GetEnvironmentVariable('Path','User') + ";$env:LOCALAPPDATA\Microsoft\WinGet\Links;$env:Path"
+          $actual = creact --version
+          if ($LASTEXITCODE -or $actual -ne "Creact Code $version") { throw "Unexpected launcher version: $actual" }
+          $prefix = if ($env:PACKAGE -eq 'beta2-winget') { "$env:LOCALAPPDATA\Programs\Creact Code" } else { "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\Creact.Code*" }
+          $engine = @(Get-ChildItem "$prefix\lib\runtime-$version\codex.exe")
           if ($engine.Count -ne 1 -or (Get-FileHash $engine[0]).Hash -ne "C70E02448D90C7C8DA01AB9392C00FB8849D8D7C24F99399B9ECB518C748ADEA") { throw "Engine verification failed" }
           & $engine[0].FullName --version
           if ($LASTEXITCODE) { throw "Engine failed to start" }
-          winget uninstall --manifest $manifest --accept-source-agreements --disable-interactivity
+      - name: Remove Creact Code through WinGet
+        shell: pwsh
+        run: |
+          $env:Path = [Environment]::GetEnvironmentVariable('Path','User') + ";$env:LOCALAPPDATA\Microsoft\WinGet\Links;$env:Path"
+          winget uninstall --manifest "manifests/c/Creact/Code/$env:VERSION" --silent --accept-source-agreements --disable-interactivity
           if ($LASTEXITCODE -or (Get-Command creact -ErrorAction SilentlyContinue)) { throw "Removal failed" }
   msi:
     if: inputs.package == 'msi'
