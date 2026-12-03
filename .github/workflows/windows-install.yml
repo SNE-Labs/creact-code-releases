@@ -34,8 +34,16 @@ jobs:
           $manifest = "manifests/c/Creact/Code/$env:VERSION"
           winget validate --manifest $manifest
           if ($LASTEXITCODE) { throw "Manifest validation failed" }
-          winget install --manifest $manifest --scope user --accept-source-agreements --accept-package-agreements --disable-interactivity
-          if ($LASTEXITCODE) { throw "Installation failed" }
+          $log = Join-Path $env:RUNNER_TEMP 'creact-manifest-install.log'
+          $process = Start-Process winget -ArgumentList "install --manifest $manifest --scope user --accept-source-agreements --accept-package-agreements --disable-interactivity --verbose-logs --log `"$log`"" -NoNewWindow -PassThru
+          if (!$process.WaitForExit(120000)) {
+            Get-CimInstance Win32_Process -Filter "Name='msiexec.exe'" | Select-Object CommandLine
+            if (Test-Path $log) { Get-Content $log -Tail 30 }
+            $diag = Get-ChildItem "$env:LOCALAPPDATA\Packages\Microsoft.DesktopAppInstaller*\LocalState\DiagOutputDir\*.log" | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+            if ($diag) { Get-Content $diag.FullName -Tail 35 }
+            throw "O WinGet não concluiu a instalação dentro de dois minutos."
+          }
+          if ($process.ExitCode) { throw "Installation failed: $($process.ExitCode)" }
       - name: Verify the installed launcher and engine
         shell: pwsh
         run: |
