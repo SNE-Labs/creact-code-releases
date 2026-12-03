@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.28.0.schema.json
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.10.0.schema.json
 PackageIdentifier: Creact.Code
 PackageVersion: 0.1.0-beta.2
 InstallerType: wix
@@ -18,4 +18,4 @@ Installers:
   InstallerSha256: 791A4C770C5B9D661E80F8D95CF1ED84F5BBE47ECBEEC96E6F011B5C0A6388B1
   ProductCode: '{34C708EC-6D01-4B62-BAC2-3C68E5656C97}'
 ManifestType: installer
-ManifestVersion: 1.28.0
+ManifestVersion: 1.10.0
