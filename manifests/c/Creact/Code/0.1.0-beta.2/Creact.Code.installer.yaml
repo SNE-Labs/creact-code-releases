@@ -3,6 +3,9 @@ PackageIdentifier: Creact.Code
 PackageVersion: 0.1.0-beta.2
 InstallerType: wix
 Scope: user
+InstallerSwitches:
+  Silent: /qn /norestart
+  SilentWithProgress: /qn /norestart
 UpgradeBehavior: uninstallPrevious
 Commands:
 - creact

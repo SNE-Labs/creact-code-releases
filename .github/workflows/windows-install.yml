@@ -34,7 +34,7 @@ jobs:
           $manifest = "manifests/c/Creact/Code/$env:VERSION"
           winget validate --manifest $manifest
           if ($LASTEXITCODE) { throw "Manifest validation failed" }
-          winget install --manifest $manifest --scope user --silent --accept-source-agreements --accept-package-agreements --disable-interactivity
+          winget install --manifest $manifest --scope user --accept-source-agreements --accept-package-agreements --disable-interactivity
           if ($LASTEXITCODE) { throw "Installation failed" }
       - name: Verify the installed launcher and engine
         shell: pwsh
