@@ -1,10 +1,16 @@
 name: Test Windows installation
 on:
   workflow_dispatch:
+    inputs:
+      package:
+        type: choice
+        default: msi
+        options: [msi, beta1-portable]
 permissions:
   contents: read
 jobs:
   install:
+    if: inputs.package == 'beta1-portable'
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v4
@@ -35,3 +41,49 @@ jobs:
           if ($LASTEXITCODE) { throw "Engine failed to start" }
           winget uninstall --manifest $manifest --accept-source-agreements --disable-interactivity
           if ($LASTEXITCODE -or (Get-Command creact -ErrorAction SilentlyContinue)) { throw "Removal failed" }
+  msi:
+    if: inputs.package == 'msi'
+    # GitHub only exposes draft release assets to repository writers.
+    permissions:
+      contents: write
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download and verify the beta.2 installer
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v0.1.0-beta.2 -p '*.msi'
+          if ($LASTEXITCODE) { throw 'Não foi possível baixar o MSI.' }
+          $hash = (Get-FileHash (Get-Item *.msi)).Hash
+          if ($hash -ne '791A4C770C5B9D661E80F8D95CF1ED84F5BBE47ECBEEC96E6F011B5C0A6388B1') { throw "MSI inesperado: $hash" }
+      - name: Install, repair, verify Start menu and PATH, uninstall
+        shell: pwsh
+        run: |
+          $msi = (Get-Item *.msi).FullName
+          function Invoke-Msi([string]$action) {
+            $log = Join-Path $env:RUNNER_TEMP ("creact-" + $action.Substring(1) + ".log")
+            $result = Start-Process msiexec -ArgumentList "$action `"$msi`" /qn /norestart /l*v `"$log`"" -Wait -PassThru
+            if ($result.ExitCode -ne 0) { Get-Content $log -Tail 70; throw "MSI $action falhou: $($result.ExitCode)" }
+          }
+          $prefix = Join-Path $env:LOCALAPPDATA 'Programs\Creact Code'
+          $programs = [Environment]::GetFolderPath('Programs')
+          $link = Join-Path $programs 'Creact Code.lnk'
+          $before = [Environment]::GetEnvironmentVariable('Path','User')
+          Invoke-Msi /i
+          Invoke-Msi /fa
+          $userPath = [Environment]::GetEnvironmentVariable('Path','User')
+          $bins = @($userPath.Split(';') | Where-Object { $_.TrimEnd('\') -eq "$prefix\bin" })
+          if ($bins.Count -ne 1) { throw "Alias ausente ou duplicado: $userPath" }
+          $env:Path = "$userPath;$env:Path"
+          if ((creact --version) -ne 'Creact Code 0.1.0-beta.2') { throw 'Versão incorreta' }
+          $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
+          if (!(Test-Path $link) -or $shortcut.TargetPath -ne "$prefix\bin\creact.exe" -or $shortcut.Arguments -ne '--desktop') { throw 'Atalho incorreto' }
+          $runtime = "$prefix\lib\runtime-0.1.0-beta.2\codex.exe"
+          if ((Get-FileHash $runtime).Hash -ne 'C70E02448D90C7C8DA01AB9392C00FB8849D8D7C24F99399B9ECB518C748ADEA') { throw 'Motor incorreto' }
+          $catalog = '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}' | creact --folder-service | ConvertFrom-Json
+          if ($catalog.result.tools[0].name -ne 'escolher_pasta') { throw 'Seletor indisponível' }
+          Invoke-Msi /x
+          if ((Test-Path $prefix) -or (Test-Path $link) -or ([Environment]::GetEnvironmentVariable('Path','User') -ne $before)) { throw 'Remoção incompleta' }
